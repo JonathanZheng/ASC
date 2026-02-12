@@ -1,0 +1,110 @@
+# ASC: Acoustic Scene Classification - DCASE 2024 Task 1
+# SSCP-Mobile + PaSST Knowledge Distillation
+
+# --- Data ---
+data:
+  dataset_dir: "data"
+  split_dir: "data/splits"
+  split: "5"  # "5", "10", or "25" (percent)
+  num_workers: 4
+  pin_memory: true
+
+# --- Audio / Features ---
+audio:
+  sample_rate: 32000
+  original_sr: 44100
+  duration: 1.0  # seconds
+
+mel:
+  n_fft: 4096
+  win_length: 3072
+  hop_length: 512
+  n_mels: 128
+  f_min: 0
+  f_max: 16000
+
+# --- Model ---
+model:
+  name: "sscp_mobile"
+  num_classes: 5
+  init_channels: 16
+  # Stage config: [num_blocks, expand_ratio, out_channels, stride_first_block]
+  stages:
+    - [2, 1, 16, 1]
+    - [2, 4, 24, 2]
+    - [3, 4, 48, 2]
+    - [2, 4, 56, 2]
+  final_channels: 128
+  dropout: 0.2
+  se_reduction: 4
+
+# --- Training ---
+training:
+  epochs: 150
+  batch_size: 64
+  optimizer: "adamw"
+  lr: 1.0e-3
+  weight_decay: 0.01
+  grad_clip: 1.0
+  label_smoothing: 0.1
+
+# --- Scheduler ---
+scheduler:
+  name: "cosine_warmup"
+  warmup_epochs: 5
+  min_lr: 1.0e-6
+
+# --- Knowledge Distillation ---
+kd:
+  enabled: false
+  teacher_logits_path: "data/teacher_logits.pt"
+  alpha: 0.1       # weight for hard label CE loss (1-alpha for KD)
+  temperature: 3.0
+
+# --- Teacher ---
+teacher:
+  finetune_epochs: 30
+  finetune_lr: 1.0e-5
+  finetune_batch_size: 4
+  grad_accumulation_steps: 16
+  freeze_layers: true  # freeze all but last few layers + head
+
+# --- Augmentations ---
+augmentations:
+  spec_augment:
+    enabled: true
+    time_mask_max: 10
+    time_masks: 2
+    freq_mask_max: 16
+    freq_masks: 2
+  mixup:
+    enabled: true
+    alpha: 0.3
+    prob: 0.5
+  time_rolling:
+    enabled: true
+    prob: 0.5
+  freq_mixstyle:
+    enabled: true
+    alpha: 0.3
+    prob: 0.5
+
+# --- Compression ---
+compression:
+  pruning:
+    enabled: false
+    target_nonzero: 128000  # max non-zero params for 128KB INT8
+    finetune_epochs: 20
+    finetune_lr: 1.0e-5
+  quantization:
+    enabled: false
+    method: "ptq"  # "ptq" or "qat"
+    qat_epochs: 20
+
+# --- Logging ---
+logging:
+  log_dir: "experiments"
+  experiment_name: "default"
+  tensorboard: true
+  log_every_n_steps: 10
+  save_every_n_epochs: 10
