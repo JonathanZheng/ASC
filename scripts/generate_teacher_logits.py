@@ -46,6 +46,9 @@ def main():
     parser.add_argument("--config", default="configs/default.yaml")
     parser.add_argument("--teacher_ckpt", default=None,
                         help="Path to fine-tuned teacher checkpoint. If None, fine-tunes from scratch.")
+    parser.add_argument("--unfreeze_blocks", type=int, default=0,
+                        help="Unfreeze last N transformer blocks for fine-tuning (phase 2). "
+                             "Requires --teacher_ckpt to resume from phase 1.")
     parser.add_argument("--output", default=None,
                         help="Output path for logits. Defaults to config kd.teacher_logits_path.")
     args = parser.parse_args()
@@ -67,7 +70,10 @@ def main():
             teacher_device = torch.device("cpu")
 
     # Load dataset
-    split_csv = Path(cfg.data.split_dir) / f"split{cfg.data.split}.csv"
+    if cfg.data.split == "100":
+        split_csv = Path(cfg.data.split_dir) / "train.csv"
+    else:
+        split_csv = Path(cfg.data.split_dir) / f"split{cfg.data.split}.csv"
     dataset = DCASE24Dataset(
         csv_path=str(split_csv),
         dataset_dir=cfg.data.dataset_dir,
@@ -89,6 +95,25 @@ def main():
         print(f"Loading fine-tuned teacher from {args.teacher_ckpt}")
         ckpt = torch.load(args.teacher_ckpt, map_location=teacher_device, weights_only=False)
         teacher.load_state_dict(ckpt["model_state_dict"])
+
+        # Phase 2: unfreeze last N blocks and continue fine-tuning
+        if args.unfreeze_blocks > 0:
+            print(f"Unfreezing last {args.unfreeze_blocks} transformer blocks...")
+            teacher.unfreeze_last_n_blocks(args.unfreeze_blocks)
+            train_loader = DataLoader(
+                dataset,
+                batch_size=cfg.teacher.finetune_batch_size,
+                shuffle=True,
+                num_workers=cfg.data.num_workers,
+                collate_fn=collate_fn,
+                pin_memory=False,
+            )
+            teacher = fine_tune_teacher(teacher, train_loader, cfg, teacher_device)
+
+            teacher_save_path = Path(cfg.logging.log_dir) / "teacher_finetuned_phase2.pt"
+            teacher_save_path.parent.mkdir(parents=True, exist_ok=True)
+            torch.save({"model_state_dict": teacher.state_dict()}, str(teacher_save_path))
+            print(f"Saved phase-2 teacher to {teacher_save_path}")
     else:
         print("Fine-tuning teacher from scratch...")
         train_loader = DataLoader(

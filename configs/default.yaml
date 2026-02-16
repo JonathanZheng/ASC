@@ -5,7 +5,7 @@
 data:
   dataset_dir: "data"
   split_dir: "data/splits"
-  split: "5"  # "5", "10", or "25" (percent)
+  split: "100"  # "100" (full), "5", "10", or "25" (percent)
   num_workers: 4
   pin_memory: true
 
@@ -40,7 +40,7 @@ model:
 
 # --- Training ---
 training:
-  epochs: 150
+  epochs: 130
   batch_size: 64
   optimizer: "adamw"
   lr: 1.0e-3
@@ -52,7 +52,7 @@ training:
 scheduler:
   name: "cosine_warmup"
   warmup_epochs: 5
-  min_lr: 1.0e-6
+  min_lr: 1.0e-5
 
 # --- Knowledge Distillation ---
 kd:

@@ -1,4 +1,4 @@
-"""Generate stratified train/test split CSVs from audio files on disk.
+"""Generate stratified train/val/test split CSVs from audio files on disk.
 
 Scans the dataset directory for audio files belonging to the 5 target classes,
 then creates stratified sub-splits (5%, 10%, 25%) balanced by class and device.
@@ -7,8 +7,9 @@ Dataset structure expected:
   data/<class>/audio/<class>-<city>-...-<device>.wav
 
 Output (tab-separated CSVs in data/splits/):
-  train.csv    - all training files (80% of total)
-  test.csv     - held-out test files (20% of total)
+  train.csv    - all training files (70% of total)
+  val.csv      - validation files (15% of total)
+  test.csv     - held-out test files (15% of total)
   split5.csv   - 5% stratified subset of train
   split10.csv  - 10% stratified subset of train
   split25.csv  - 25% stratified subset of train
@@ -73,8 +74,10 @@ def main():
                         help="Root data directory containing class subdirectories")
     parser.add_argument("--output-dir", default="data/splits",
                         help="Output directory for split CSVs")
-    parser.add_argument("--test-ratio", type=float, default=0.2,
-                        help="Fraction of data for test set (default: 0.2)")
+    parser.add_argument("--train-ratio", type=float, default=0.7,
+                        help="Fraction of data for training set (default: 0.7)")
+    parser.add_argument("--val-ratio", type=float, default=0.15,
+                        help="Fraction of data for validation set (default: 0.15)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     args = parser.parse_args()
 
@@ -96,20 +99,31 @@ def main():
         n = len(df[df["scene_label"] == cls])
         print(f"  {cls}: {n}")
 
-    # Train/test split, stratified by class x device
+    # Three-way split: train/val/test, stratified by class x device
     strat_key = df["scene_label"] + "_" + df["device"]
-    train_df, test_df = train_test_split(
-        df, test_size=args.test_ratio, stratify=strat_key, random_state=args.seed
+
+    # First split: train vs (val + test)
+    temp_size = args.val_ratio + (1.0 - args.train_ratio - args.val_ratio)
+    train_df, temp_df = train_test_split(
+        df, test_size=temp_size, stratify=strat_key, random_state=args.seed
     )
 
-    print(f"\nTrain: {len(train_df)}, Test: {len(test_df)}")
+    # Second split: val vs test (split temp 50/50 to get equal val and test sizes)
+    temp_strat = temp_df["scene_label"] + "_" + temp_df["device"]
+    val_df, test_df = train_test_split(
+        temp_df, test_size=0.5, stratify=temp_strat, random_state=args.seed
+    )
 
-    # Save train and test (only filename + scene_label columns, tab-separated)
+    print(f"\nTrain: {len(train_df)}, Val: {len(val_df)}, Test: {len(test_df)}")
+
+    # Save all three splits (only filename + scene_label columns, tab-separated)
     cols = ["filename", "scene_label"]
 
     train_df[cols].to_csv(output_dir / "train.csv", sep="\t", index=False)
+    val_df[cols].to_csv(output_dir / "val.csv", sep="\t", index=False)
     test_df[cols].to_csv(output_dir / "test.csv", sep="\t", index=False)
     print(f"  Saved: train.csv ({len(train_df)} files)")
+    print(f"  Saved: val.csv ({len(val_df)} files)")
     print(f"  Saved: test.csv ({len(test_df)} files)")
 
     # Generate sub-splits from training set

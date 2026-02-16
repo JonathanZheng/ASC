@@ -73,7 +73,7 @@ def main():
     cfg = load_config(args.config, overrides)
     device = get_device()
     print(f"Device: {device}")
-    print(f"Split: {cfg.data.split}%")
+    print(f"Split: {cfg.data.split}")
     print(f"KD enabled: {cfg.kd.enabled}")
 
     # Load teacher logits if KD is enabled
@@ -88,13 +88,23 @@ def main():
             print("Run scripts/generate_teacher_logits.py first, or disable KD.")
             sys.exit(1)
 
-    # Load datasets
     split_dir = Path(cfg.data.split_dir)
-    train_csv = split_dir / f"split{cfg.data.split}.csv"
-    test_csv = split_dir / "test.csv"
+
+    # Use full training set if split="100", otherwise use specified sub-split
+    if cfg.data.split == "100":
+        train_csv = split_dir / "train.csv"
+    else:
+        train_csv = split_dir / f"split{cfg.data.split}.csv"
+
+    val_csv = split_dir / "val.csv"
 
     if not train_csv.exists():
         print(f"Train split not found: {train_csv}")
+        print("Run scripts/generate_splits.py first.")
+        sys.exit(1)
+
+    if not val_csv.exists():
+        print(f"Validation split not found: {val_csv}")
         print("Run scripts/generate_splits.py first.")
         sys.exit(1)
 
@@ -104,7 +114,7 @@ def main():
         teacher_logits=teacher_logits,
     )
     val_dataset = DCASE24Dataset(
-        csv_path=str(test_csv),
+        csv_path=str(val_csv),
         dataset_dir=cfg.data.dataset_dir,
     )
 
